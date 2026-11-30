@@ -1,0 +1,40 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.box_version = "202510.26.0"
+  config.vm.hostname = "db-mysql"
+
+  config.vm.network "private_network", ip: "192.168.56.11"
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.memory = "1024"
+  end
+
+config.vm.provision "shell", inline: <<-SHELL
+  set -e
+  export DEBIAN_FRONTEND=noninteractive
+
+  apt-get update -y
+  apt-get install -y mysql-server
+
+  # Attendre que MySQL finisse son initialisation
+  systemctl start mysql
+  while ! mysqladmin ping --silent 2>/dev/null; do sleep 1; done
+
+  sed -i 's/^bind-address\s*=.*/bind-address = 0.0.0.0/' /etc/mysql/mysql.conf.d/mysqld.cnf
+  sed -i 's/^mysqlx-bind-address\s*=.*/mysqlx-bind-address = 0.0.0.0/' /etc/mysql/mysql.conf.d/mysqld.cnf
+
+  systemctl restart mysql
+  systemctl enable mysql
+
+  mysql -u root <<'SQL'
+CREATE USER IF NOT EXISTS 'admin_remote'@'%' IDENTIFIED BY 'MotDePasseFort123!';
+GRANT ALL PRIVILEGES ON *.* TO 'admin_remote'@'%';
+FLUSH PRIVILEGES;
+SQL
+
+  echo "=== PROVISIONING OK ==="
+SHELL
+end
