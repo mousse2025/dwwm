@@ -4,27 +4,37 @@
 Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-24.04"
   config.vm.box_version = "202510.26.0"
-  config.vm.hostname = "web-apache"
+  config.vm.hostname = "db-mysql"
 
-  # Interface host-only avec adresse IP fixe
-  config.vm.network "private_network", ip: "192.168.56.10"
+  config.vm.network "private_network", ip: "192.168.56.11"
 
-  # Optionnel : ajuster la mémoire RAM (ex. VirtualBox)
   config.vm.provider "virtualbox" do |vb|
     vb.memory = "1024"
   end
 
-  # Installation et démarrage d'Apache2 + PHP + extensions MySQL
-  config.vm.provision "shell", inline: <<-SHELL
-    set -e
-    export DEBIAN_FRONTEND=noninteractive
+config.vm.provision "shell", inline: <<-SHELL
+  set -e
+  export DEBIAN_FRONTEND=noninteractive
 
-    apt-get update -y
-    apt-get install -y apache2 php libapache2-mod-php php-mysql
+  apt-get update -y
+  apt-get install -y mysql-server
 
-    systemctl enable --now apache2
-    systemctl reload apache2
+  # Attendre que MySQL finisse son initialisation
+  systemctl start mysql
+  while ! mysqladmin ping --silent 2>/dev/null; do sleep 1; done
 
-    echo "<h1>Serveur Apache2 + PHP actif sur 192.168.56.10</h1>" > /var/www/html/index.html
-  SHELL
+  sed -i 's/^bind-address\s*=.*/bind-address = 0.0.0.0/' /etc/mysql/mysql.conf.d/mysqld.cnf
+  sed -i 's/^mysqlx-bind-address\s*=.*/mysqlx-bind-address = 0.0.0.0/' /etc/mysql/mysql.conf.d/mysqld.cnf
+
+  systemctl restart mysql
+  systemctl enable mysql
+
+  mysql -u root <<'SQL'
+CREATE USER IF NOT EXISTS 'admin_remote'@'%' IDENTIFIED BY 'MotDePasseFort123!';
+GRANT ALL PRIVILEGES ON *.* TO 'admin_remote'@'%';
+FLUSH PRIVILEGES;
+SQL
+
+  echo "=== PROVISIONING OK ==="
+SHELL
 end
